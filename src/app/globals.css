@@ -491,6 +491,79 @@ input {
   animation: drawer-in 0.28s ease both;
 }
 
+.knowledge-drawer.wide {
+  width: min(520px, 100%);
+}
+
+.knowledge-drawer code {
+  font-size: 0.78rem;
+}
+
+.brain-status {
+  display: flex;
+  gap: 0.75rem;
+  margin: 0 0 0.75rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.upload-row {
+  display: grid;
+  gap: 0.35rem;
+  margin-bottom: 0.75rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.upload-row input {
+  font-weight: 400;
+}
+
+.ask-row {
+  display: grid;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.ask-input {
+  resize: vertical;
+  min-height: 4.5rem;
+}
+
+.brain-answer {
+  margin-bottom: 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  background: #fff;
+  padding: 0.75rem;
+}
+
+.brain-answer pre {
+  margin: 0.35rem 0 0;
+  white-space: pre-wrap;
+  font-family: var(--font-sans), "DM Sans", sans-serif;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+.chunk-list {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.7rem;
+}
+
+.chunk-list article {
+  border-top: 1px dashed var(--line);
+  padding-top: 0.5rem;
+}
+
+.chunk-list p:last-child {
+  margin: 0.2rem 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
 .knowledge-drawer header {
   display: flex;
   justify-content: space-between;

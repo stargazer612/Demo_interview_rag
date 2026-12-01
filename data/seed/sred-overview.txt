@@ -1,0 +1,9 @@
+Canadian SR&ED overview for PoC seeding
+
+Eligible scientific research and experimental development must show technological
+uncertainty that competent professionals cannot resolve from standard practice alone,
+a systematic investigation including hypotheses and experiments or analysis, and a
+technological advancement in knowledge or capability. Routine coding, configuration,
+bug fixes that follow known methods, and pure project management are generally not
+SR&ED. Contemporaneous evidence such as experiment logs, discarded designs, and
+measurement records strengthen a claim file.

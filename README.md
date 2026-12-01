@@ -4,10 +4,17 @@ Side-by-side web companion for EY SR&ED discovery calls. Keep it open next to Mi
 
 ## What it does
 
-1. **Brain** — searchable CRA-aligned SR&ED rules pack (swap in firm playbooks later).
+1. **Brain (from your notebook)** — PDF RAG flow from `notebooks/sred-pdf-rag.ipynb`: extract → index → retrieve → answer. Upload SR&ED PDFs in the Brain drawer; call checklist suggestions are grounded with retrieved passages.
 2. **Live listener** — browser mic transcription, plus **Replay sample** for reliable demos.
 3. **Quiet checklist** — every ~12s, analyzes the newest transcript window for project, uncertainty, systematic investigation, work, and advancement. Marks gaps as **Not Discussed Yet**.
 4. **Outputs** — mid-call quote-backed questions, plus end-of-call qualification outlook and follow-up email draft.
+
+### Notebook vs web port
+
+| Path | Where | Stack |
+| --- | --- | --- |
+| Full offline (OCR + FAISS + Ollama) | `notebooks/sred-pdf-rag.ipynb`, `brain/pipeline.py` | pymupdf, pdfplumber, tesseract, sentence-transformers, faiss, Ollama/Mistral |
+| Published web Brain | `src/lib/pdf-rag.ts` | pdf-parse, TF-IDF retrieval, extractive answers (optional local `OLLAMA_BASE_URL`) |
 
 ## Run locally
 

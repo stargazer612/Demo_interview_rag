@@ -1,0 +1,8 @@
+pymupdf
+pdfplumber
+pytesseract
+Pillow
+faiss-cpu
+sentence-transformers
+requests
+pandas
