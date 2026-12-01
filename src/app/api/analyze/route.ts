@@ -1,50 +1,45 @@
 import { NextResponse } from "next/server";
-import {
-  analyzeTranscriptWindow,
-  buildLlmSystemPrompt,
-  emptyChecklist,
-} from "@/lib/analyzer";
-import type { AnalyzeResponse, SredChecklist, TranscriptLine } from "@/lib/types";
+import { analyzeTranscriptWindow, emptyChecklist } from "@/lib/analyzer";
+import { gateApiRequest, sanitizeLines } from "@/lib/api-guard";
+import type { AnalyzeResponse, SredChecklist } from "@/lib/types";
 
 export const runtime = "nodejs";
 
 type Body = {
-  lines: TranscriptLine[];
+  lines?: unknown;
   previous?: SredChecklist;
 };
 
 export async function POST(request: Request) {
+  const gated = await gateApiRequest(request);
+  if ("error" in gated) return gated.error;
+
   try {
-    const body = (await request.json()) as Body;
-    const lines = Array.isArray(body.lines) ? body.lines : [];
+    const body = gated.json as Body;
+    const lines = sanitizeLines(body.lines ?? []);
+    if (!lines) {
+      return NextResponse.json(
+        { error: "Transcript payload exceeds limits or is invalid." },
+        { status: 400 },
+      );
+    }
 
     if (!lines.length) {
       const empty: AnalyzeResponse = {
         checklist: emptyChecklist(),
         source: "rules",
       };
-      return NextResponse.json(empty);
+      return NextResponse.json(empty, {
+        headers: { "cache-control": "private, no-store" },
+      });
     }
 
-    const apiKey = process.env.OPENAI_API_KEY;
-    if (apiKey) {
-      try {
-        const llmChecklist = await analyzeWithLlm(lines, apiKey);
-        if (llmChecklist) {
-          const response: AnalyzeResponse = {
-            checklist: llmChecklist,
-            source: "llm",
-          };
-          return NextResponse.json(response);
-        }
-      } catch {
-        // Fall through to deterministic rules engine.
-      }
-    }
-
+    // Local rules engine only — no third-party model calls, no paid API spend.
     const checklist = analyzeTranscriptWindow(lines, body.previous);
     const response: AnalyzeResponse = { checklist, source: "rules" };
-    return NextResponse.json(response);
+    return NextResponse.json(response, {
+      headers: { "cache-control": "private, no-store" },
+    });
   } catch (error) {
     return NextResponse.json(
       {
@@ -53,60 +48,4 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
-}
-
-async function analyzeWithLlm(
-  lines: TranscriptLine[],
-  apiKey: string,
-): Promise<SredChecklist | null> {
-  const recent = lines.slice(-12);
-  const transcript = recent
-    .map((l) => `[${l.speaker}] ${l.text}`)
-    .join("\n");
-
-  const res = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model: process.env.OPENAI_MODEL || "gpt-4o-mini",
-      temperature: 0.2,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: buildLlmSystemPrompt() },
-        {
-          role: "user",
-          content: `Update the SR&ED checklist from this transcript window. Return JSON with keys: projectDescription, technologicalUncertainty, systematicInvestigation, workPerformed, advancement (each: {status, summary, exactQuote, speaker}), missingItems (string[]), suggestedQuestions (array of {question, reason, triggeredByQuote, checklistGap}).
-
-Transcript:
-${transcript}`,
-        },
-      ],
-    }),
-  });
-
-  if (!res.ok) return null;
-  const data = await res.json();
-  const content = data.choices?.[0]?.message?.content;
-  if (!content) return null;
-
-  const parsed = JSON.parse(content) as Partial<SredChecklist>;
-  const fallback = analyzeTranscriptWindow(lines);
-
-  return {
-    projectDescription: parsed.projectDescription ?? fallback.projectDescription,
-    technologicalUncertainty:
-      parsed.technologicalUncertainty ?? fallback.technologicalUncertainty,
-    systematicInvestigation:
-      parsed.systematicInvestigation ?? fallback.systematicInvestigation,
-    workPerformed: parsed.workPerformed ?? fallback.workPerformed,
-    advancement: parsed.advancement ?? fallback.advancement,
-    missingItems: parsed.missingItems ?? fallback.missingItems,
-    suggestedQuestions:
-      parsed.suggestedQuestions ?? fallback.suggestedQuestions,
-    lastAnalyzedAt: new Date().toISOString(),
-    linesAnalyzed: lines.length,
-  };
 }

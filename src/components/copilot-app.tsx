@@ -65,7 +65,7 @@ export function CopilotApp() {
   const [analyzing, setAnalyzing] = useState(false);
   const [ending, setEnding] = useState(false);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
-  const [sourceLabel, setSourceLabel] = useState<"rules" | "llm" | null>(null);
+  const [sourceLabel, setSourceLabel] = useState<"rules" | null>(null);
   const [liveError, setLiveError] = useState<string | null>(null);
   const [replayIndex, setReplayIndex] = useState(0);
 
@@ -98,10 +98,21 @@ export function CopilotApp() {
           previous: checklistRef.current,
         }),
       });
+      if (res.status === 401) {
+        setLiveError(
+          "Sign-in required for analysis. Locally this uses a simulated viewer; publish as private or team so Cursor can identify callers.",
+        );
+        return;
+      }
+      if (res.status === 429) {
+        setLiveError("Rate limit reached. Wait a moment and try again.");
+        return;
+      }
       if (!res.ok) throw new Error("Analyze failed");
       const data = (await res.json()) as AnalyzeResponse;
       setChecklist(data.checklist);
       setSourceLabel(data.source);
+      setLiveError(null);
     } catch {
       // Keep prior checklist on transient failures.
     } finally {
@@ -357,11 +368,9 @@ export function CopilotApp() {
         <p>
           Analyzer:{" "}
           <strong>
-            {sourceLabel === "llm"
-              ? "LLM + rules"
-              : sourceLabel === "rules"
-                ? "Deterministic rules (offline-ready)"
-                : "Waiting"}
+            {sourceLabel === "rules"
+              ? "Deterministic rules (stays on-device logic)"
+              : "Waiting"}
           </strong>
           {analyzing ? " · updating checklist…" : null}
         </p>

@@ -63,10 +63,6 @@ export const SRED_KNOWLEDGE: KnowledgeChunk[] = [
   },
 ];
 
-export const KNOWLEDGE_PROMPT_BLOCK = SRED_KNOWLEDGE.map(
-  (chunk) => `### ${chunk.title}\n${chunk.content}`,
-).join("\n\n");
-
 export function searchKnowledge(query: string, limit = 4): KnowledgeChunk[] {
   const terms = query
     .toLowerCase()

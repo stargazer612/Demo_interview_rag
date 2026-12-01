@@ -1,4 +1,3 @@
-import { KNOWLEDGE_PROMPT_BLOCK } from "./sred-knowledge";
 import type {
   CallSummary,
   ChecklistStatus,
@@ -272,6 +271,9 @@ export function finalizeCall(
   if (checklist.advancement.status === "Identified") {
     covered.push("Technological advancement articulated");
   }
+  if (checklist.workPerformed.status === "Identified") {
+    covered.push("Work performed described");
+  }
 
   const rationale =
     outlook === "Likely qualifying signals"
@@ -315,17 +317,4 @@ EY SR&ED team`;
 
   void lines;
   return { outlook, rationale, covered, gaps, emailDraft };
-}
-
-export function buildLlmSystemPrompt(): string {
-  return `You are an EY SR&ED Live Co-Pilot assistant for Canadian SR&ED discovery calls.
-Rules:
-1. Only use facts spoken in the transcript or in the SR&ED knowledge below.
-2. Never invent uncertainties, experiments, or advancements.
-3. Every suggested question should include triggeredByQuote from the transcript when available; otherwise explain the gap.
-4. Mark pillars as "Not Discussed Yet" when absent.
-5. Return strict JSON matching the schema requested by the user.
-
-SR&ED knowledge:
-${KNOWLEDGE_PROMPT_BLOCK}`;
 }

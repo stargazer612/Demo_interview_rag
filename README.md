@@ -25,9 +25,9 @@ Open [http://localhost:4317](http://localhost:4317).
 3. Click **Suggest now** anytime for mid-call probes.
 4. Click **End call & draft** for outlook + email.
 
-### Optional LLM upgrade
+### Security notes
 
-Set `OPENAI_API_KEY` (and optionally `OPENAI_MODEL`) in the environment. Without a key, the deterministic rules engine powers the full demo offline.
+API routes require a signed-in Cursor viewer (simulated locally), enforce per-user rate limits, and reject oversized transcripts. Analysis runs only through the local rules engine — call text is never sent to a third-party model.
 
 ## Stack
 

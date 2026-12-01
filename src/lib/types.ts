@@ -48,10 +48,10 @@ export type CallSummary = {
 
 export type AnalyzeResponse = {
   checklist: SredChecklist;
-  source: "rules" | "llm";
+  source: "rules";
 };
 
 export type FinalizeResponse = {
   summary: CallSummary;
-  source: "rules" | "llm";
+  source: "rules";
 };
