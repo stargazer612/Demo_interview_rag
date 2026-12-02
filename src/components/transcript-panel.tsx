@@ -25,15 +25,11 @@ export function TranscriptPanel({
   lines,
   listening,
   mode,
-  micRole,
-  onMicRole,
   onAddLine,
 }: {
   lines: TranscriptLine[];
   listening: boolean;
   mode: "idle" | "replay" | "live";
-  micRole: SpokenRole;
-  onMicRole: (role: SpokenRole) => void;
   onAddLine: (speaker: "Consultant" | "Client", text: string) => void;
 }) {
   const endRef = useRef<HTMLDivElement>(null);
@@ -65,9 +61,9 @@ export function TranscriptPanel({
         {lines.length === 0 ? (
           <div className="empty-state">
             <p>
-              Start listening to capture this computer&apos;s microphone, or
-              add lines for the other person. A Meet or Teams call does not
-              send its audio here on its own.
+              Listen to both. This computer&apos;s microphone is the interviewer.
+              The shared Meet or Teams tab is the other person. You can also
+              type a line.
             </p>
           </div>
         ) : (
@@ -103,20 +99,6 @@ export function TranscriptPanel({
           setDraft("");
         }}
       >
-        <div className="composer-roles">
-          <span>Mic is</span>
-          {(["Interviewer", "Candidate"] as const).map((role) => (
-            <Button
-              key={role}
-              type="button"
-              size="sm"
-              variant={micRole === role ? "accent" : "outline"}
-              onClick={() => onMicRole(role)}
-            >
-              {role}
-            </Button>
-          ))}
-        </div>
         <div className="composer-roles">
           <span>Add line as</span>
           {(["Interviewer", "Candidate"] as const).map((role) => (
