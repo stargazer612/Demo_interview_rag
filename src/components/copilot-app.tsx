@@ -68,6 +68,7 @@ export function CopilotApp() {
   const [sourceLabel, setSourceLabel] = useState<"rules" | null>(null);
   const [liveError, setLiveError] = useState<string | null>(null);
   const [replayIndex, setReplayIndex] = useState(0);
+  const [micRole, setMicRole] = useState<"Interviewer" | "Candidate">("Interviewer");
 
   const linesRef = useRef<TranscriptLine[]>([]);
   const checklistRef = useRef(checklist);
@@ -75,6 +76,7 @@ export function CopilotApp() {
   const replayTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const analyzeTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const liveStartRef = useRef<number>(0);
+  const micRoleRef = useRef(micRole);
   const shouldRestartLiveRef = useRef(false);
 
   useEffect(() => {
@@ -84,6 +86,10 @@ export function CopilotApp() {
   useEffect(() => {
     checklistRef.current = checklist;
   }, [checklist]);
+
+  useEffect(() => {
+    micRoleRef.current = micRole;
+  }, [micRole]);
 
   const analyzeNow = useCallback(async () => {
     const current = linesRef.current;
@@ -223,7 +229,7 @@ export function CopilotApp() {
       const elapsed = Math.floor((Date.now() - liveStartRef.current) / 1000);
       const line: TranscriptLine = {
         id: `live-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        speaker: "Speaker 1",
+        speaker: micRoleRef.current === "Candidate" ? "Client" : "Consultant",
         text,
         timestampSec: elapsed,
       };
@@ -380,7 +386,28 @@ export function CopilotApp() {
 
       <main className="workspace">
         <div className="col left-col">
-          <TranscriptPanel lines={lines} listening={listening} mode={mode} />
+          <TranscriptPanel
+            lines={lines}
+            listening={listening}
+            mode={mode}
+            micRole={micRole}
+            onMicRole={setMicRole}
+            onAddLine={(speaker, text) => {
+              const clean = text.trim().slice(0, 1200);
+              if (!clean) return;
+              setLines((prev) => [
+                ...prev,
+                {
+                  id: `note-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                  speaker,
+                  text: clean,
+                  timestampSec: prev.length
+                    ? prev[prev.length - 1].timestampSec + 5
+                    : 0,
+                },
+              ]);
+            }}
+          />
           <ChecklistPanel checklist={checklist} />
         </div>
         <div className="col right-col">
@@ -400,9 +427,9 @@ export function CopilotApp() {
 
       <footer className="app-footer">
         <p>
-          No Teams bot required — keep this window beside the call. Live mode
-          uses browser speech recognition for the consultant mic; use Replay
-          sample for a reliable partner walkthrough.
+          The microphone hears this computer only. Meet and Teams do not send
+          the remote person&apos;s audio into this page. Add their lines as the
+          interview continues, then click Suggest questions.
         </p>
       </footer>
 

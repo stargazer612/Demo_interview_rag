@@ -267,6 +267,33 @@ input {
   font-size: 0.94rem;
 }
 
+.line-composer {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.composer-roles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.composer-row {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.composer-row .search-input {
+  flex: 1;
+  min-width: 0;
+}
+
 .empty-state {
   padding: 1.4rem 0.4rem;
   color: var(--muted);

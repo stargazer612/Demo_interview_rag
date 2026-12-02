@@ -25,16 +25,16 @@ export function QuestionsPanel({
           onClick={onRefresh}
           disabled={refreshing}
         >
-          {refreshing ? "Updating…" : "Suggest now"}
+          {refreshing ? "Updating…" : "Suggest questions"}
         </Button>
       </header>
 
       {questions.length === 0 ? (
         <div className="empty-state compact">
           <p>
-            Suggestions appear after enough transcript arrives, or when you
-            click Suggest now. Each question cites a client quote when one
-            exists.
+            Upload a PDF in Brain, keep the transcript current, then click
+            Suggest questions. Each question uses the notes and the latest
+            lines. Click again after the topic moves.
           </p>
         </div>
       ) : (

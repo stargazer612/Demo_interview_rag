@@ -315,6 +315,10 @@ function scoreBlocks(
     .slice(0, topK);
 }
 
+export function listUploadedBlocks(ownerSub: string): DocBlock[] {
+  return getOrCreateIndex(ownerSub).blocks.filter(isUploaded);
+}
+
 export function retrieveContext(
   ownerSub: string,
   question: string,
