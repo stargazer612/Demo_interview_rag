@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BookOpenText,
-  Mic,
+  Headphones,
   RotateCcw,
   Square,
   Play,
@@ -15,6 +15,7 @@ import { SummaryPanel } from "@/components/summary-panel";
 import { TranscriptPanel } from "@/components/transcript-panel";
 import { Button } from "@/components/ui/button";
 import { emptyChecklist } from "@/lib/analyzer";
+import { startMeetingListener, type MeetingListener } from "@/lib/meeting-listen";
 import {
   SAMPLE_TRANSCRIPT,
   SAMPLE_TRANSCRIPT_TITLE,
@@ -56,6 +57,8 @@ declare global {
 }
 
 const ANALYZE_EVERY_MS = 12000;
+const MEETING_SILENT =
+  "The meeting tab is shared, but there is no sound in it. Click Share meeting audio again, choose the Meet or Teams tab, and turn on Share tab audio. The other person's words then show up as Candidate. Wear headphones so the microphone does not record them as the interviewer.";
 
 export function CopilotApp() {
   const [lines, setLines] = useState<TranscriptLine[]>([]);
@@ -68,7 +71,12 @@ export function CopilotApp() {
   const [sourceLabel, setSourceLabel] = useState<"rules" | "llm" | null>(null);
   const [liveError, setLiveError] = useState<string | null>(null);
   const [replayIndex, setReplayIndex] = useState(0);
-  const [micRole, setMicRole] = useState<"Interviewer" | "Candidate">("Interviewer");
+  const [meetingState, setMeetingState] = useState<"off" | "loading" | "on">("off");
+  const [meetingModelReady, setMeetingModelReady] = useState(false);
+  const [meetingHeard, setMeetingHeard] = useState<"waiting" | "connected" | "hearing" | "silent">("waiting");
+  const [meetingLevel, setMeetingLevel] = useState(0);
+  const meetingLockRef = useRef(false);
+  const meetingSessionRef = useRef(0);
 
   const linesRef = useRef<TranscriptLine[]>([]);
   const checklistRef = useRef(checklist);
@@ -76,7 +84,8 @@ export function CopilotApp() {
   const replayTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const analyzeTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const liveStartRef = useRef<number>(0);
-  const micRoleRef = useRef(micRole);
+  const meetingRef = useRef<MeetingListener | null>(null);
+  const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const shouldRestartLiveRef = useRef(false);
 
   useEffect(() => {
@@ -86,10 +95,6 @@ export function CopilotApp() {
   useEffect(() => {
     checklistRef.current = checklist;
   }, [checklist]);
-
-  useEffect(() => {
-    micRoleRef.current = micRole;
-  }, [micRole]);
 
   const analyzeNow = useCallback(async (suggest = false) => {
     const current = linesRef.current;
@@ -158,9 +163,25 @@ export function CopilotApp() {
     recognitionRef.current = null;
   }, []);
 
+  const stopMeeting = useCallback(() => {
+    if (silenceTimerRef.current) {
+      clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
+    meetingLockRef.current = false;
+    meetingSessionRef.current += 1;
+    meetingRef.current?.stop();
+    meetingRef.current = null;
+    setMeetingState("off");
+    setMeetingModelReady(false);
+    setMeetingHeard("waiting");
+    setMeetingLevel(0);
+  }, []);
+
   const resetSession = useCallback(() => {
     stopReplay();
     stopLive();
+    stopMeeting();
     stopAnalyzeLoop();
     setMode("idle");
     setLines([]);
@@ -169,10 +190,11 @@ export function CopilotApp() {
     setSourceLabel(null);
     setLiveError(null);
     setReplayIndex(0);
-  }, [stopAnalyzeLoop, stopLive, stopReplay]);
+  }, [stopAnalyzeLoop, stopLive, stopMeeting, stopReplay]);
 
   const startReplay = useCallback(() => {
     stopLive();
+    stopMeeting();
     stopReplay();
     setSummary(null);
     setLiveError(null);
@@ -195,12 +217,11 @@ export function CopilotApp() {
       setReplayIndex(i + 1);
       i += 1;
     }, 2200);
-  }, [analyzeNow, startAnalyzeLoop, stopLive, stopReplay]);
+  }, [analyzeNow, startAnalyzeLoop, stopLive, stopMeeting, stopReplay]);
 
   const startLive = useCallback(() => {
     stopReplay();
     setSummary(null);
-    setLiveError(null);
 
     const Recognition =
       window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -233,7 +254,7 @@ export function CopilotApp() {
       const elapsed = Math.floor((Date.now() - liveStartRef.current) / 1000);
       const line: TranscriptLine = {
         id: `live-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        speaker: micRoleRef.current === "Candidate" ? "Client" : "Consultant",
+        speaker: "Consultant",
         text,
         timestampSec: elapsed,
       };
@@ -270,9 +291,94 @@ export function CopilotApp() {
     }
   }, [startAnalyzeLoop, stopAnalyzeLoop, stopReplay]);
 
+  const startMeeting = useCallback(async (
+    streamPromise: Promise<MediaStream>,
+    audioContext: AudioContext,
+  ) => {
+    if (meetingRef.current) {
+      streamPromise.then((stream) => stream.getTracks().forEach((track) => track.stop())).catch(() => undefined);
+      void audioContext.close();
+      meetingLockRef.current = false;
+      return;
+    }
+    const session = meetingSessionRef.current;
+    setMeetingState("loading");
+    setMeetingHeard("waiting");
+    setMeetingLevel(0);
+    let stream: MediaStream | null = null;
+    try {
+      let heard = false;
+      stream = await streamPromise;
+      if (meetingSessionRef.current !== session) {
+        stream.getTracks().forEach((track) => track.stop());
+        void audioContext.close();
+        return;
+      }
+      const listener = await startMeetingListener({
+        onLevel: (level) => {
+          setMeetingLevel(level);
+          if (level < 0.002) return;
+          heard = true;
+          setMeetingHeard("hearing");
+          setLiveError((current) => (current === MEETING_SILENT ? null : current));
+        },
+        onText: (text) => {
+          heard = true;
+          setMeetingHeard("hearing");
+          setLiveError((current) => (current === MEETING_SILENT ? null : current));
+          const elapsed = liveStartRef.current
+            ? Math.floor((Date.now() - liveStartRef.current) / 1000)
+            : 0;
+          const speaker = "Client" as const;
+          setLines((prev) => [
+            ...prev,
+            {
+              id: `meet-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              speaker,
+              text,
+              timestampSec: elapsed || (prev.at(-1)?.timestampSec ?? 0) + 5,
+            },
+          ]);
+        },
+        onError: (message) => setLiveError(message),
+        onModelReady: () => setMeetingModelReady(true),
+      }, { stream, audioContext });
+      if (meetingSessionRef.current !== session) {
+        listener.stop();
+        return;
+      }
+      meetingRef.current = listener;
+      setMeetingState("on");
+      if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = setTimeout(() => {
+        if (heard) return;
+        setMeetingHeard("silent");
+        setLiveError((current) => current ?? MEETING_SILENT);
+      }, 8000);
+    } catch (error) {
+      if (meetingSessionRef.current !== session) return;
+      meetingRef.current = null;
+      setMeetingState("off");
+      stream?.getTracks().forEach((track) => track.stop());
+      void audioContext.close();
+      if (error instanceof DOMException && error.name === "NotAllowedError") {
+        setLiveError(
+          "The meeting share did not start. Click Listen to both again, choose the Meet or Teams tab, and turn on Share tab audio.",
+        );
+        return;
+      }
+      setLiveError(
+        error instanceof Error ? error.message : "Could not hear the other person.",
+      );
+    } finally {
+      if (meetingSessionRef.current === session) meetingLockRef.current = false;
+    }
+  }, []);
+
   const endCall = useCallback(async () => {
     stopReplay();
     stopLive();
+    stopMeeting();
     stopAnalyzeLoop();
     setMode("idle");
     setEnding(true);
@@ -294,15 +400,16 @@ export function CopilotApp() {
     } finally {
       setEnding(false);
     }
-  }, [analyzeNow, stopAnalyzeLoop, stopLive, stopReplay]);
+  }, [analyzeNow, stopAnalyzeLoop, stopLive, stopMeeting, stopReplay]);
 
   useEffect(() => {
     return () => {
       stopReplay();
       stopLive();
+      stopMeeting();
       stopAnalyzeLoop();
     };
-  }, [stopAnalyzeLoop, stopLive, stopReplay]);
+  }, [stopAnalyzeLoop, stopLive, stopMeeting, stopReplay]);
 
   const listening = mode === "replay" || mode === "live";
   const progress =
@@ -342,12 +449,42 @@ export function CopilotApp() {
           </Button>
           <Button
             size="sm"
-            variant="outline"
-            onClick={startLive}
-            disabled={mode === "live"}
+            variant={mode === "live" && meetingState === "on" && meetingHeard !== "silent" ? "accent" : "outline"}
+            onClick={() => {
+              setLiveError(null);
+              const reshare = meetingHeard === "silent";
+              if (reshare) stopMeeting();
+              const shouldCapture = meetingState === "off" || reshare;
+              if (shouldCapture && !meetingLockRef.current) {
+                meetingLockRef.current = true;
+                meetingSessionRef.current += 1;
+                const streamPromise = navigator.mediaDevices.getDisplayMedia({
+                  video: true,
+                  audio: true,
+                  systemAudio: "include",
+                  selfBrowserSurface: "exclude",
+                } as DisplayMediaStreamOptions);
+                const audioContext = new AudioContext();
+                void audioContext.resume();
+                void startMeeting(streamPromise, audioContext);
+              }
+              if (mode !== "live") startLive();
+            }}
+            disabled={
+              meetingState === "loading" ||
+              (mode === "live" && meetingState === "on" && meetingHeard !== "silent")
+            }
           >
-            <Mic className="h-4 w-4" />
-            Start listening
+            <Headphones className="h-4 w-4" />
+            {meetingState === "loading"
+              ? "Share the meeting tab…"
+              : meetingHeard === "silent"
+                ? "Share meeting audio again"
+                : mode === "live" && meetingState === "on"
+                  ? "Listening to both"
+                  : mode === "live"
+                    ? "Add the other person"
+                    : "Listen to both"}
           </Button>
           <Button
             size="sm"
@@ -355,10 +492,11 @@ export function CopilotApp() {
             onClick={() => {
               stopReplay();
               stopLive();
+              stopMeeting();
               stopAnalyzeLoop();
               setMode("idle");
             }}
-            disabled={mode === "idle"}
+            disabled={mode === "idle" && meetingState === "off"}
           >
             <Square className="h-4 w-4" />
             Stop
@@ -385,6 +523,20 @@ export function CopilotApp() {
                 : "Waiting"}
           </strong>
           {analyzing ? " · updating checklist…" : null}
+          {mode === "live" ? " · interviewer microphone" : null}
+          {meetingState === "loading" ? " · choose the Meet or Teams tab and turn on Share tab audio" : null}
+          {meetingState === "on"
+            ? ` · meeting sound ${meetingLevel.toFixed(3)}`
+            : null}
+          {meetingState === "on"
+            ? meetingHeard === "silent"
+              ? " · no sound from the shared tab"
+              : !meetingModelReady
+                ? " · downloading the speech model for the other person"
+                : meetingLevel >= 0.002
+                  ? " · receiving the other person"
+                  : " · waiting for sound from the meeting tab"
+            : null}
         </p>
       </div>
 
@@ -396,8 +548,6 @@ export function CopilotApp() {
             lines={lines}
             listening={listening}
             mode={mode}
-            micRole={micRole}
-            onMicRole={setMicRole}
             onAddLine={(speaker, text) => {
               const clean = text.trim().slice(0, 1200);
               if (!clean) return;
@@ -433,9 +583,10 @@ export function CopilotApp() {
 
       <footer className="app-footer">
         <p>
-          The microphone hears this computer only. Meet and Teams do not send
-          the remote person&apos;s audio into this page. Add their lines as the
-          interview continues, then click Suggest questions.
+          Listen to both records the interviewer on this computer&apos;s
+          microphone and the other person from the Meet or Teams tab. In the
+          share dialog, select that tab and turn on Share tab audio. The first
+          time, the speech model downloads before the other person&apos;s lines appear.
         </p>
       </footer>
 
