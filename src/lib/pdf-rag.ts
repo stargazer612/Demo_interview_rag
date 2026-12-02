@@ -5,7 +5,12 @@
  * with TF-IDF retrieval + extractive answers so the published app stays light.
  */
 
+import { createRequire } from "node:module";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { SRED_KNOWLEDGE } from "./sred-knowledge";
+
+const require = createRequire(path.join(process.cwd(), "package.json"));
 
 export type DocBlock = {
   id: string;
@@ -28,7 +33,15 @@ export type BrainIndex = {
   updatedAt: string;
 };
 
-const indexes = new Map<string, BrainIndex>();
+// Route bundles each get their own module copy. Keep the index on globalThis
+// so upload (ingest) and questions (ask) see the same documents.
+const indexes: Map<string, BrainIndex> = (() => {
+  const g = globalThis as typeof globalThis & {
+    __sredBrainIndexes?: Map<string, BrainIndex>;
+  };
+  if (!g.__sredBrainIndexes) g.__sredBrainIndexes = new Map();
+  return g.__sredBrainIndexes;
+})();
 
 const STOP = new Set([
   "the",
@@ -150,20 +163,113 @@ export function ingestPlainText(
   return addBlocks(ownerSub, blocks);
 }
 
+const FILE_WORDS = new Set([
+  "pdf",
+  "pdfs",
+  "document",
+  "documents",
+  "file",
+  "files",
+  "upload",
+  "uploaded",
+  "resume",
+  "attachment",
+  "attached",
+]);
+
+const GENERIC_ASK = new Set([
+  "discuss",
+  "discussed",
+  "discusses",
+  "discussion",
+  "summarize",
+  "summarise",
+  "summary",
+  "overview",
+  "contents",
+  "content",
+  "contain",
+  "contains",
+  "contained",
+  "about",
+  "cover",
+  "covers",
+  "covered",
+  "say",
+  "says",
+  "said",
+  "talk",
+  "talks",
+  "talked",
+  "mention",
+  "mentions",
+  "mentioned",
+  "describe",
+  "describes",
+  "described",
+  "explain",
+  "explains",
+  "explained",
+  "tell",
+  "show",
+  "shows",
+  "read",
+]);
+
+function isUploaded(block: DocBlock): boolean {
+  return !block.source.startsWith("seed:");
+}
+
+function contentTokens(question: string): string[] {
+  return tokenize(question).filter(
+    (t) => !FILE_WORDS.has(t) && !GENERIC_ASK.has(t),
+  );
+}
+
+function namedUploadSource(question: string, uploaded: DocBlock[]): string | null {
+  const tokens = new Set(tokenize(question));
+  const sources = [...new Set(uploaded.map((b) => b.source))];
+  const matches = sources.filter((source) =>
+    tokenize(source).some((t) => tokens.has(t) && !FILE_WORDS.has(t)),
+  );
+  return matches.length === 1 ? matches[0] : null;
+}
+
+/** Questions about the uploaded file rather than the seeded CRA cards. */
+function asksAboutUpload(question: string, uploaded: DocBlock[]): boolean {
+  const tokens = tokenize(question);
+  if (tokens.some((t) => FILE_WORDS.has(t))) return true;
+  if (!uploaded.length) return false;
+  if (namedUploadSource(question, uploaded)) return true;
+  return (
+    tokens.some((t) => GENERIC_ASK.has(t)) && contentTokens(question).length === 0
+  );
+}
+
+function asRetrieved(block: DocBlock, score: number): RetrievedChunk {
+  return {
+    id: block.id,
+    source: block.source,
+    page: block.page,
+    text: block.text,
+    score,
+  };
+}
+
 /** TF-IDF-ish cosine retrieval (notebook Step 4 equivalent without FAISS). */
-export function retrieveContext(
-  ownerSub: string,
+function scoreBlocks(
+  blocks: DocBlock[],
   question: string,
-  topK = 4,
+  topK: number,
 ): RetrievedChunk[] {
-  const index = getOrCreateIndex(ownerSub);
   const qTokens = tokenize(question);
-  if (!qTokens.length || !index.blocks.length) return [];
+  if (!qTokens.length || !blocks.length) return [];
 
   const df = new Map<string, number>();
-  const docs = index.blocks.map((block) => {
+  const docs = blocks.map((block) => {
     const counts = new Map<string, number>();
-    for (const t of tokenize(block.text)) {
+    for (const t of tokenize(`${block.text} ${isUploaded(block) ? block.source : ""}`)) {
+      if (FILE_WORDS.has(t)) continue;
       counts.set(t, (counts.get(t) ?? 0) + 1);
     }
     for (const t of counts.keys()) df.set(t, (df.get(t) ?? 0) + 1);
@@ -209,6 +315,50 @@ export function retrieveContext(
     .slice(0, topK);
 }
 
+export function retrieveContext(
+  ownerSub: string,
+  question: string,
+  topK = 4,
+): RetrievedChunk[] {
+  const index = getOrCreateIndex(ownerSub);
+  return scoreBlocks(index.blocks, question, topK);
+}
+
+/**
+ * Ask-box retrieval. "What is discussed in the pdf?" has no words in common
+ * with a resume, so plain TF-IDF latches onto the seeded "Not Discussed Yet"
+ * card. Document questions read the uploaded file instead.
+ */
+export function retrieveForQuestion(
+  ownerSub: string,
+  question: string,
+  topK = 4,
+): RetrievedChunk[] {
+  const index = getOrCreateIndex(ownerSub);
+  const uploaded = index.blocks.filter(isUploaded);
+  if (!asksAboutUpload(question, uploaded)) {
+    return scoreBlocks(index.blocks, question, topK);
+  }
+  if (!uploaded.length) return [];
+
+  const source =
+    namedUploadSource(question, uploaded) ??
+    uploaded[uploaded.length - 1]?.source;
+  const fromSource = uploaded.filter((b) => b.source === source);
+  const topical = contentTokens(question);
+  if (!topical.length) {
+    return fromSource
+      .slice(0, topK)
+      .map((block, i) => asRetrieved(block, 1 - i * 0.01));
+  }
+
+  const hits = scoreBlocks(fromSource, question, topK);
+  if (hits.length) return hits;
+  return fromSource
+    .slice(0, topK)
+    .map((block, i) => asRetrieved(block, 1 - i * 0.01));
+}
+
 /**
  * Notebook Step 3 used Ollama. Published app answers extractively from retrieved
  * context only (no third-party model). Optional local Ollama via OLLAMA_BASE_URL.
@@ -226,6 +376,24 @@ export function answerFromContext(
   }
 
   const best = chunks[0];
+  if (
+    chunks.every((c) => c.source === best.source && !best.source.startsWith("seed:")) &&
+    best.id.endsWith("-0")
+  ) {
+    let body = best.text;
+    for (const chunk of chunks.slice(1)) {
+      const overlap = body.slice(-80);
+      body += chunk.text.startsWith(overlap)
+        ? chunk.text.slice(overlap.length)
+        : `\n${chunk.text}`;
+    }
+    const clipped = body.slice(0, 1400);
+    return {
+      answer: `From ${best.source}:\n\n${clipped}${body.length > 1400 ? "…" : ""}`,
+      mode: "extractive",
+    };
+  }
+
   const supporting = chunks
     .slice(0, 3)
     .map(
@@ -278,7 +446,16 @@ export async function answerWithOptionalOllama(
 
 export async function extractPdfText(buffer: Buffer): Promise<string> {
   const { PDFParse } = await import("pdf-parse");
-  const parser = new PDFParse({ data: buffer });
-  const parsed = await parser.getText();
-  return parsed.text || "";
+  // Next bundles pdf.js away from its worker file. Point at the real worker
+  // in node_modules so text extraction can run.
+  const workerPath = require.resolve("pdfjs-dist/legacy/build/pdf.worker.mjs");
+  PDFParse.setWorker(pathToFileURL(workerPath).href);
+
+  const parser = new PDFParse({ data: new Uint8Array(buffer) });
+  try {
+    const parsed = await parser.getText();
+    return parsed.text || "";
+  } finally {
+    await parser.destroy();
+  }
 }

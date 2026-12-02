@@ -52,7 +52,8 @@ export async function POST(request: Request) {
   let text = "";
   try {
     text = await extractPdfText(buffer);
-  } catch {
+  } catch (error) {
+    console.error("PDF ingest failed:", error);
     return NextResponse.json(
       { error: "Could not parse that PDF." },
       { status: 400 },

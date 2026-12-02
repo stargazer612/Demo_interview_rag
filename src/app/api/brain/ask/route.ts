@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { gateApiRequest } from "@/lib/api-guard";
 import {
   answerWithOptionalOllama,
-  retrieveContext,
+  retrieveForQuestion,
 } from "@/lib/pdf-rag";
 
 export const runtime = "nodejs";
@@ -31,7 +31,7 @@ export async function POST(request: Request) {
       ? Math.floor(body.topK)
       : 4;
 
-  const chunks = retrieveContext(gated.identity.sub, question, topK);
+  const chunks = retrieveForQuestion(gated.identity.sub, question, topK);
   const result = await answerWithOptionalOllama(question, chunks);
 
   return NextResponse.json(
