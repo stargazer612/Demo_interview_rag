@@ -65,7 +65,7 @@ export function CopilotApp() {
   const [analyzing, setAnalyzing] = useState(false);
   const [ending, setEnding] = useState(false);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
-  const [sourceLabel, setSourceLabel] = useState<"rules" | null>(null);
+  const [sourceLabel, setSourceLabel] = useState<"rules" | "llm" | null>(null);
   const [liveError, setLiveError] = useState<string | null>(null);
   const [replayIndex, setReplayIndex] = useState(0);
   const [micRole, setMicRole] = useState<"Interviewer" | "Candidate">("Interviewer");
@@ -91,7 +91,7 @@ export function CopilotApp() {
     micRoleRef.current = micRole;
   }, [micRole]);
 
-  const analyzeNow = useCallback(async () => {
+  const analyzeNow = useCallback(async (suggest = false) => {
     const current = linesRef.current;
     if (!current.length) return;
     setAnalyzing(true);
@@ -102,6 +102,7 @@ export function CopilotApp() {
         body: JSON.stringify({
           lines: current,
           previous: checklistRef.current,
+          suggest,
         }),
       });
       if (res.status === 401) {
@@ -114,13 +115,16 @@ export function CopilotApp() {
         setLiveError("Rate limit reached. Wait a moment and try again.");
         return;
       }
-      if (!res.ok) throw new Error("Analyze failed");
-      const data = (await res.json()) as AnalyzeResponse;
+      const data = (await res.json()) as AnalyzeResponse & { error?: string };
+      if (!res.ok) {
+        setLiveError(data.error || "Suggest questions failed.");
+        return;
+      }
       setChecklist(data.checklist);
       setSourceLabel(data.source);
       setLiveError(null);
     } catch {
-      // Keep prior checklist on transient failures.
+      setLiveError("Suggest questions failed.");
     } finally {
       setAnalyzing(false);
     }
@@ -374,9 +378,11 @@ export function CopilotApp() {
         <p>
           Analyzer:{" "}
           <strong>
-            {sourceLabel === "rules"
-              ? "Deterministic rules (stays on-device logic)"
-              : "Waiting"}
+            {sourceLabel === "llm"
+              ? "Local Ollama model"
+              : sourceLabel === "rules"
+                ? "Deterministic rules (stays on-device logic)"
+                : "Waiting"}
           </strong>
           {analyzing ? " · updating checklist…" : null}
         </p>
@@ -413,7 +419,7 @@ export function CopilotApp() {
         <div className="col right-col">
           <QuestionsPanel
             questions={checklist.suggestedQuestions}
-            onRefresh={analyzeNow}
+            onRefresh={() => void analyzeNow(true)}
             refreshing={analyzing}
           />
           <SummaryPanel

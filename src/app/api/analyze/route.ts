@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { analyzeTranscriptWindow, emptyChecklist } from "@/lib/analyzer";
 import { gateApiRequest, sanitizeLines } from "@/lib/api-guard";
-import { suggestFromDiscussion } from "@/lib/interview-questions";
+import { suggestQuestionsWithLlm } from "@/lib/interview-questions";
 import type { AnalyzeResponse, SredChecklist } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -9,6 +9,7 @@ export const runtime = "nodejs";
 type Body = {
   lines?: unknown;
   previous?: SredChecklist;
+  suggest?: unknown;
 };
 
 export async function POST(request: Request) {
@@ -39,13 +40,25 @@ export async function POST(request: Request) {
     const earlier = Array.isArray(body.previous?.suggestedQuestions)
       ? body.previous.suggestedQuestions
       : [];
-    checklist.suggestedQuestions = suggestFromDiscussion(
+    if (body.suggest !== true) {
+      checklist.suggestedQuestions = earlier;
+      const response: AnalyzeResponse = { checklist, source: "rules" };
+      return NextResponse.json(response, {
+        headers: { "cache-control": "private, no-store" },
+      });
+    }
+
+    const suggested = await suggestQuestionsWithLlm(
       gated.identity.sub,
       lines,
       earlier,
     );
+    if ("error" in suggested) {
+      return NextResponse.json({ error: suggested.error }, { status: 503 });
+    }
+    checklist.suggestedQuestions = suggested.questions;
 
-    const response: AnalyzeResponse = { checklist, source: "rules" };
+    const response: AnalyzeResponse = { checklist, source: "llm" };
     return NextResponse.json(response, {
       headers: { "cache-control": "private, no-store" },
     });

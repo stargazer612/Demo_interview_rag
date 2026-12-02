@@ -33,8 +33,9 @@ export function QuestionsPanel({
         <div className="empty-state compact">
           <p>
             Upload a PDF in Brain, keep the transcript current, then click
-            Suggest questions. Each question uses the notes and the latest
-            lines. Click again after the topic moves.
+            Suggest questions. A local Ollama model reads the notes and the
+            conversation and writes the next questions. Click again after the
+            topic moves.
           </p>
         </div>
       ) : (
